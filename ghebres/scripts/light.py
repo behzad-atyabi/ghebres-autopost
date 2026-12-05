@@ -272,6 +272,23 @@ body{{font-family:'Vazirmatn',sans-serif;color:{L['ink']};position:relative;
 .ncard p{{font-size:1em;line-height:1.55;color:{L['ink']};margin-top:.4em}}
 .ncard.fa p{{line-height:1.85}}
 .ncard.ltr{{direction:ltr}} .ncard.fa{{direction:rtl}}
+/* news3: full-bleed photo under a translucent header */
+.nhero{{position:absolute;top:0;left:0;right:0;height:640px;background-size:cover;background-position:center;z-index:0;
+  -webkit-mask-image:linear-gradient(180deg,#000 0,#000 78%,transparent 100%)}}
+.topbar.glass{{position:relative;z-index:2;margin:-46px -52px 0;padding:34px 52px 26px;
+  background:linear-gradient(180deg,rgba(8,30,70,.5),rgba(8,30,70,.22));
+  backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);border-bottom:1.5px solid rgba(255,255,255,.35);
+  box-shadow:0 6px 22px rgba(0,0,0,.18)}}
+.topbar.glass .brand .nm b{{color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.35)}}
+.topbar.glass .brand .nm small{{color:#F1CE6B}}
+.topbar.glass .brand img{{filter:drop-shadow(0 4px 12px rgba(0,0,0,.45))}}
+.topbar.glass .datebox,.topbar.glass .datebox .ic{{color:#fff}}
+.topbar.glass .datebox .dl{{border-left-color:rgba(255,255,255,.85);text-shadow:0 1px 6px rgba(0,0,0,.35)}}
+.nspace{{flex:0 0 auto;position:relative;z-index:1}}
+.page > .tab,.page > .cards,.page > .cta,.page > .foot2{{position:relative;z-index:1}}
+.ncard .ico.lang{{background:radial-gradient(circle at 35% 30%,#2A7BE8,#0E3C9A);color:#fff;font-family:'Vazirmatn',sans-serif;
+  font-weight:900;font-size:50px;letter-spacing:1px;direction:ltr;line-height:1}}
+.cta.en{{direction:ltr}}
 /* pharmacy */
 .phead{{position:relative;display:flex;direction:ltr;align-items:center;gap:26px;margin-top:6px;
   background:rgba(255,255,255,.82);border-radius:30px;padding:16px 28px;box-shadow:0 8px 24px rgba(14,47,110,.12)}}
@@ -322,7 +339,7 @@ body{{font-family:'Vazirmatn',sans-serif;color:{L['ink']};position:relative;
 
 def brand_html(logo_uri):
     img = f'<img src="{logo_uri}">' if logo_uri else ""
-    return f'<div class="brand">{img}<div class="nm"><b>GHEBRES</b><small>OFFICIAL</small></div></div>'
+    return f'<div class="brand">{img}<div class="nm"><b>KIBRIS</b><small>OFFICIAL</small></div></div>'
 
 
 def datebox(spec):
@@ -339,13 +356,19 @@ def datebox(spec):
     return f'<div class="datebox">{CAL}<div class="dl">{"".join(lines)}</div></div>'
 
 
-def cta(spec):
+def cta(spec, en=False):
     src = spec.get("source")
     src_html = f'<span class="src">منبع: {e(src)}</span>' if src else "<span></span>"
+    if en:
+        src_html = f'<span class="src" style="direction:ltr">Source: {e(src)}</span>' if src else "<span></span>"
+        return (f'<div class="cta en">{TG}<div class="ct"><b>{e(spec.get("cta_title_en", "Full news on our Telegram channel"))}</b>'
+                f'<span>{e(spec.get("cta_sub_en", "News · Announcements · North Cyprus"))}</span></div>'
+                f'<div class="join">{svg(TG_PLANE, "-1 -1 26 26")}<span>Join</span></div></div>'
+                f'<div class="foot2"><span>@kibris_official</span>{src_html}<span>t.me/ghebres_official</span></div>')
     return (f'<div class="cta">{TG}<div class="ct"><b>{e(spec.get("cta_title", "اخبار کامل در کانال تلگرام ما"))}</b>'
             f'<span>{e(spec.get("cta_sub", "اخبار · اطلاعیه‌ها · قبرس شمالی"))}</span></div>'
             f'<div class="join">{svg(TG_PLANE, "-1 -1 26 26")}<span>عضو شوید</span></div></div>'
-            f'<div class="foot2"><span>@ghebres_official</span>{src_html}<span>t.me/ghebres_official</span></div>')
+            f'<div class="foot2"><span>@kibris_official</span>{src_html}<span>t.me/ghebres_official</span></div>')
 
 
 FIT_JS = """
@@ -354,7 +377,20 @@ function fitFont(el, min){
   let fs=parseFloat(getComputedStyle(el).fontSize);
   while(fs>min && el.scrollHeight>el.clientHeight+1){fs-=1; el.style.fontSize=fs+'px';}
 }
+function growPhoto(){
+  const sp=document.querySelector('.nspace'), cards=document.querySelector('.cards'), hero=document.querySelector('.nhero');
+  if(!sp||!cards||!hero) return;
+  const kids=[...cards.children]; if(!kids.length) return;
+  const last=kids[kids.length-1];
+  const used=last.offsetTop+last.offsetHeight-cards.offsetTop;
+  const free=cards.clientHeight-used-24;
+  const cur=parseFloat(sp.style.height)||0;
+  const add=Math.max(0,Math.min(free,(parseFloat(sp.dataset.max)||760)-cur));
+  sp.style.height=(cur+add)+'px';
+  hero.style.height=(parseFloat(getComputedStyle(hero).height)+add)+'px';
+}
 document.fonts.ready.then(()=>{
+  growPhoto();
   document.querySelectorAll('[data-fit]').forEach(el=>fitFont(el, parseFloat(el.dataset.fit)));
   document.body.setAttribute('data-ready','1');
 });
@@ -421,19 +457,18 @@ def make(ctx):
         topic = TOPIC.get(spec.get("icon", "news"), TOPIC["news"])
         cards = []
         if tr:
-            ico = (f'<div class="ico">{TR_FLAG}</div>' if spec.get("icon") == "flag"
-                   else f'<div class="ico topic">{svg(topic, cls="", fill="#fff")}</div>')
-            cards.append(f'<div class="card ncard ltr">{ico}<div class="tx"><h2>{e(tr.get("title"))}</h2><p>{e(tr.get("body"))}</p></div></div>')
+            cards.append(f'<div class="card ncard ltr"><div class="tx"><h2>{e(tr.get("title"))}</h2><p>{e(tr.get("body"))}</p></div></div>')
         if en:
-            cards.append(f'<div class="card ncard ltr"><div class="ico">{UK_FLAG}</div><div class="tx"><h2>{e(en.get("title"))}</h2><p>{e(en.get("body"))}</p></div></div>')
+            cards.append(f'<div class="card ncard ltr"><div class="tx"><h2>{e(en.get("title"))}</h2><p>{e(en.get("body"))}</p></div></div>')
         if fa_:
-            cards.append(f'<div class="card ncard fa"><div class="ico">{IR_FLAG}</div><div class="tx"><h2>{e(fa_num(fa_.get("title","")))}</h2><p>{e(fa_num(fa_.get("body","")))}</p></div></div>')
+            cards.append(f'<div class="card ncard fa"><div class="tx"><h2>{e(fa_num(fa_.get("title","")))}</h2><p>{e(fa_num(fa_.get("body","")))}</p></div></div>')
         tab = spec.get("tab", "GÜNÜN HABERİ")
-        inner = (f'<div class="topbar">{brand_html(ctx["logo_uri"])}{datebox(spec)}</div>'
-                 f'{hero_div(hero_for(spec, "hero-harbor-2.jpg"), 300)}'
+        inner = (f'<div class="nhero" style="background-image:url({hero_for(spec, "hero-harbor-2.jpg")})"></div>'
+                 f'<div class="topbar glass">{brand_html(ctx["logo_uri"])}{datebox(spec)}</div>'
+                 f'<div class="nspace" data-max="{int(spec.get("photo_space_max", 760))}" style="height:{int(spec.get("photo_space", 330))}px"></div>'
                  f'<div class="tab">{svg(TOPIC["news"])}<span>{e(tab)}</span></div>'
                  f'<div class="cards" data-fit="22" style="font-size:33px;gap:22px">{"".join(cards)}</div>'
-                 f'{cta(spec)}')
+                 f'{cta(spec, en=True)}')
         return [shell(ff, inner)]
 
     def pharmacy(spec, fmt):

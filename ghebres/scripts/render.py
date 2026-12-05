@@ -36,9 +36,9 @@ BRAND = {
     "text": "#F4F1E8",
     "text_dim": "#A9B4C6",
     "red": "#C0392B",
-    "handle": "@ghebres_official",
+    "handle": "@kibris_official",
     "telegram": "t.me/ghebres_official",
-    "wordmark": "GHEBRES",
+    "wordmark": "KIBRIS",
     "wordmark_sub": "OFFICIAL",
 }
 
