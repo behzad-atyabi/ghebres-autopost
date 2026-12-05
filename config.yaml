@@ -8,10 +8,15 @@ schedule:
   weather_hours: [8, 16]        # weather story
   pharmacy_hours: [8, 16]       # duty pharmacy story
   news_hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0]   # 0 = 24:00
-  catch_up_hours: 1             # if GitHub skips a run, a missed weather/pharmacy slot is still posted within this many hours
+  catch_up_hours: 3             # if GitHub skips a run, a missed weather/pharmacy slot is still posted within this many hours
 
 publish:
   instagram_story: true
+  instagram_reel: true          # news only: each story is also published as a Reel (with the full caption)
+  reel_seconds: 12              # length of each news Reel
+  reel_music_volume: 0.6        # background music (own music made in code, no copyright issues); 0 = silent
+  youtube_shorts: true          # news only: the same Reel video also goes to YouTube as a Short
+                                # (skipped quietly until the YT_* secrets are added)
   telegram: true
   dry_run: false                # true = build images and captions but publish nothing
 
@@ -33,6 +38,8 @@ pharmacy:
 news:
   model: claude-sonnet-5-5      # used only if ANTHROPIC_API_KEY is set
   gemini_models: [gemini-flash-lite-latest, gemini-flash-latest]   # free tier; first one that exists is used
+  max_per_hour: 5               # publish every new suitable story of the hour, up to this many
+                                # (Instagram allows about 100 API posts a day; each story = 1 story + 1 Reel)
   max_age_hours: 6              # only stories published in the last N hours
   skip_if_nothing_new: true     # if no fresh story, skip that hour instead of reposting
   # RSS feeds. Feeds that fail are skipped and reported in the run log.
@@ -64,3 +71,9 @@ telegram:
 
 instagram:
   graph_version: v23.0
+
+youtube:                        # channel: youtube.com/@Kibris_Official (free YouTube Data API)
+  title_lang: fa                # language of the Short's title: fa | tr | en (description has all three)
+  privacy: public               # public | unlisted | private
+  category_id: 25               # 25 = News & Politics
+  max_per_day: 90               # YouTube allows 100 API uploads a day per project; keep a margin
