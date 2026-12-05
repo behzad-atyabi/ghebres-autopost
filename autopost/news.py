@@ -145,7 +145,26 @@ def _client():
 
 def _json(text):
     a, b = text.find("{"), text.rfind("}")
-    return json.loads(text[a:b + 1])
+    raw = text[a:b + 1]
+    try:
+        return json.loads(raw)
+    except ValueError:
+        # small models sometimes add trailing commas or curly quotes -> repair and try once more
+        fixed = raw.replace("\u201c", '"').replace("\u201d", '"')
+        fixed = re.sub(r",\s*([}\]])", r"\1", fixed)
+        return json.loads(fixed)
+
+
+def _ask_json(cfg, system, user, max_tokens=1500, tries=2):
+    """Ask the AI for JSON; if the answer is not valid JSON, ask again before giving up."""
+    last = None
+    for _ in range(tries):
+        try:
+            return _json(_ask(cfg, system, user, max_tokens))
+        except ValueError as ex:
+            last = ex
+            log.warning("news: AI answer was not valid JSON (%s); asking again", ex)
+    raise last
 
 
 def _ask_claude(cfg, system, user, max_tokens):
@@ -240,10 +259,11 @@ def _ask(cfg, system, user, max_tokens=1500):
 
 
 PICK_SYS = """You are the news editor of GHEBRES OFFICIAL, a Persian-language news page about Northern Cyprus (KKTC).
-Choose the single most useful and newsworthy story for this hour. Prefer: concrete, verifiable, local to Northern Cyprus,
-useful to the audience. Avoid: duplicates of recently posted stories (same event = duplicate), opinion columns, gossip,
-astrology, ads, sports results of minor leagues, stories about private individuals' tragedies, graphic violence.
-Reply with JSON only: {"pick": <index or null>, "reason": "<short>"}"""
+Choose EVERY candidate that is worth publishing this hour, most important first. Prefer: concrete, verifiable,
+local to Northern Cyprus, useful to the audience. Leave out: duplicates of recently posted stories or of each other
+(same event = duplicate, keep only the best one), opinion columns, gossip, astrology, ads, sports results of minor
+leagues, stories about private individuals' tragedies, graphic violence.
+Reply with JSON only: {"picks": [<index>, ...], "reason": "<short>"}  (empty list if nothing is worth publishing)"""
 
 WRITE_SYS = """You write short news cards for GHEBRES OFFICIAL (Northern Cyprus news, Instagram stories + Telegram).
 Rules:
@@ -363,7 +383,7 @@ def make_free(cfg, now, state):
     cands, _ = collect(cfg, now, seen)
     if not cands:
         log.info("news (free): nothing new")
-        return None
+        return []
     recent = state.get("news_recent_titles", [])[-20:]
     scored, rejected = [], []
     for i, c in enumerate(cands):
@@ -373,18 +393,29 @@ def make_free(cfg, now, state):
     state.setdefault("news_seen", []).extend(rejected)
     if not scored:
         log.info("news (free): no suitable story this hour")
-        return None
+        return []
     scored.sort(key=lambda x: (-x[0], x[1]))
-    c, body = None, ""
-    for _, _, cand in scored[:8]:  # best story that actually has text (headline-only items are skipped)
-        body = _body_for(cand)
-        if len(body) >= 80:
-            c = cand
+    limit, items, recent = max_per_hour(cfg), [], list(recent)
+    for _, _, cand in scored[:limit * 3]:  # best stories that actually have text (headline-only items are skipped)
+        if len(items) >= limit:
             break
-        state["news_seen"].append(cand["key"])  # no text -> never usable
-    if c is None:
+        if items and _score(cand, recent) is None:  # same event as a story already picked this hour
+            state["news_seen"].append(cand["key"])
+            continue
+        body = _body_for(cand)
+        if len(body) < 80:
+            state["news_seen"].append(cand["key"])  # no text -> never usable
+            continue
+        res = _free_one(cfg, now, state, cand, body, len(items))
+        if res:
+            items.append(res)
+            recent.append(cand["title"])
+    if not items:
         log.info("news (free): no story with full text this hour")
-        return None
+    return items
+
+
+def _free_one(cfg, now, state, c, body, n):
     title = _sentences(c["title"], 110)
     body = _sentences(body, 380)
     tr = {"title": title, "body": body}
@@ -399,7 +430,7 @@ def make_free(cfg, now, state):
     icon = next((ic for ic, kws in ICON_WORDS.items() if any(k in t for k in kws)), "news")
     state["news_seen"].append(c["key"])
     log.info("news (free): picked [%s] %s", c["source"], title)
-    spec = {"name": f"news_{now:%Y%m%d_%H}", "layout": "news3", "date": now.date().isoformat(),
+    spec = {"name": f"news_{now:%Y%m%d_%H}_{n + 1}", "layout": "news3", "date": now.date().isoformat(),
             "icon": icon, "source": c["source"], "tr": tr, "en": en, "fa": fa}
     photo = story_image(c, spec["name"])
     if photo:
@@ -409,12 +440,17 @@ def make_free(cfg, now, state):
     return spec, meta
 
 
+def max_per_hour(cfg):
+    return max(1, int(cfg["news"].get("max_per_hour", 5)))
+
+
 def make(cfg, now, state):
+    """All new, suitable stories of this hour (up to news.max_per_hour) as a list of (spec, meta)."""
     if not (env("ANTHROPIC_API_KEY") or env("GEMINI_API_KEY")):
         return make_free(cfg, now, state)
     try:
         return make_ai(cfg, now, state)
-    except Exception as ex:  # AI down / quota used up -> still post something this hour
+    except Exception as ex:  # AI down / quota used up -> still post this hour
         log.warning("news: AI writer failed (%s); using free mode", ex)
         return make_free(cfg, now, state)
 
@@ -431,25 +467,52 @@ def make_ai(cfg, now, state):
     recent = state.get("news_recent_titles", [])[-20:]
     listing = "\n".join(f"[{i}] ({c['source']}, {c['published']}) {c['title']} — {c['summary'][:200] or '(headline only)'}"
                         for i, c in enumerate(cands))
-    pick = _json(_ask(cfg, PICK_SYS,
+    pick = _ask_json(cfg, PICK_SYS,
                       f"Audience: {cfg['news'].get('audience', '')}\n\nRecently posted (do not repeat):\n"
-                      + "\n".join(f"- {t}" for t in recent) + f"\n\nCandidates:\n{listing}", 300))
-    idx = pick.get("pick")
-    if idx is None or not (0 <= int(idx) < len(cands)):
+                      + "\n".join(f"- {t}" for t in recent) + f"\n\nCandidates:\n{listing}", 300)
+    raw = pick.get("picks")
+    if raw is None:
+        raw = [] if pick.get("pick") is None else [pick.get("pick")]
+    idxs = []
+    for i in raw if isinstance(raw, list) else [raw]:
+        try:
+            i = int(i)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= i < len(cands) and i not in idxs:
+            idxs.append(i)
+    limit = max_per_hour(cfg)
+    # items the editor did not choose are remembered so they are not re-evaluated every hour;
+    # chosen items over the hourly limit stay for the next hour
+    state.setdefault("news_seen", []).extend(c["key"] for i, c in enumerate(cands) if i not in idxs)
+    if not idxs:
         log.info("news: editor skipped this hour (%s)", pick.get("reason"))
-        # remember them so the same weak items are not re-evaluated every hour
-        state.setdefault("news_seen", []).extend(c["key"] for c in cands)
-        return None
-    c = cands[int(idx)]
+        return []
+    log.info("news: editor picked %d stories (publishing up to %d)", len(idxs), limit)
+    items = []
+    for n, i in enumerate(idxs[:limit]):
+        try:
+            res = _write_ai(cfg, now, state, cands[i], n)
+        except Exception as ex:
+            if not items:
+                raise  # AI not usable at all -> free mode
+            log.warning("news: could not write story %r (%s); it stays for the next hour", cands[i]["title"], ex)
+            continue
+        if res:
+            items.append(res)
+    return items
+
+
+def _write_ai(cfg, now, state, c, n):
     body = article_text(c["link"])
     src_text = f"Headline: {c['title']}\nOutlet: {c['source']}\nRSS summary: {c['summary']}\n\nArticle text:\n{body or '(not available)'}"
-    out = _json(_ask(cfg, WRITE_SYS, src_text, 1500))
+    out = _ask_json(cfg, WRITE_SYS, src_text, 1500)
     state.setdefault("news_seen", []).append(c["key"])
     if out.get("skip"):
         log.info("news: writer skipped thin story: %s", c["title"])
         return None
     icon = out.get("icon") if out.get("icon") in ICONS else "news"
-    spec = {"name": f"news_{now:%Y%m%d_%H}", "layout": "news3", "date": now.date().isoformat(),
+    spec = {"name": f"news_{now:%Y%m%d_%H}_{n + 1}", "layout": "news3", "date": now.date().isoformat(),
             "icon": icon, "source": c["source"], "tr": out["tr"], "en": out["en"], "fa": out["fa"]}
     photo = story_image(c, spec["name"])
     if photo:

@@ -88,3 +88,17 @@ def news(cfg, spec, meta):
     # always the full text in TR, EN, FA; if it is longer than a photo caption allows,
     # publish.telegram_post sends it as a message right under the photo
     return "\n\n".join(blocks) + "\n\n" + tail
+
+
+def instagram(caption_html, limit=2200):
+    """Telegram HTML caption -> plain text for an Instagram Reel (no HTML, links shown as text, max 2200 chars)."""
+    import re
+
+    def link(m):
+        url, text = m.group(1), html.unescape(m.group(2))
+        return f"{text}: {url.replace('https://', '')}" if "t.me/" in url else text
+    t = re.sub(r'<a href="([^"]*)">(.*?)</a>', link, caption_html)
+    t = html.unescape(re.sub(r"<[^>]+>", "", t))
+    if len(t) > limit:
+        t = t[:limit - 1].rsplit("\n", 1)[0]
+    return t

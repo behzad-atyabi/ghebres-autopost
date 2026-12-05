@@ -203,6 +203,87 @@ def _ig_story_once(cfg, image_url):
     return p["id"]
 
 
+# ------------------------------------------------------------------ Instagram Reels (story image -> short video)
+def reel_video(image_path, seconds=12, volume=0.6):
+    """Turn a 1080x1920 story image into an MP4 for Reels: slow zoom + the page's own background music
+    (autopost/music.py; silent track if that fails). H.264, 30 fps, AAC."""
+    src = Path(image_path)
+    out = src.with_name(src.stem + "_reel.mp4")
+    frames = int(seconds * 30)
+    vf = (f"scale=1080:1920,zoompan=z='min(zoom+0.0001,1.03)':d={frames}"
+          ":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,format=yuv420p")
+    music = None
+    if volume > 0:
+        try:
+            from . import music as music_mod
+            music, mood = music_mod.make(src.stem, seconds, src.parent)
+            log.info("reel music: %s", mood)
+        except Exception as ex:  # music is optional: a silent Reel is still published
+            log.warning("reel music failed (%s); silent reel", ex)
+    if music:
+        audio_in = ["-i", str(music)]
+        af = ["-af", f"volume={volume},afade=t=in:d=0.5,afade=t=out:st={max(seconds - 1.5, 0)}:d=1.5"]
+    else:
+        audio_in = ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
+        af = []
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), *audio_in,
+           "-vf", vf, *af, "-t", str(seconds), "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high",
+           "-b:v", "5M", "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-movflags", "+faststart", str(out)]
+    subprocess.run(cmd, check=True, capture_output=True, text=True)
+    return out
+
+
+def _ig_base(cfg):
+    ver = cfg.get("instagram", {}).get("graph_version", "v23.0")
+    return f"https://graph.facebook.com/{ver}", env("IG_USER_ID", required=True), env("IG_ACCESS_TOKEN", required=True)
+
+
+def ig_quota_left(cfg):
+    """How many more posts Instagram allows in the current 24 h (None if Instagram does not say)."""
+    base, uid, token = _ig_base(cfg)
+    try:
+        r = requests.get(f"{base}/{uid}/content_publishing_limit",
+                         params={"fields": "quota_usage,config", "access_token": token}, timeout=30).json()
+        d = (r.get("data") or [{}])[0]
+        total = (d.get("config") or {}).get("quota_total")
+        used = d.get("quota_usage")
+        return None if total is None or used is None else int(total) - int(used)
+    except Exception as ex:
+        log.warning("instagram: could not read publishing limit (%s)", ex)
+        return None
+
+
+def ig_reel(cfg, video_url, caption):
+    """Publish one Reel (also shown in the feed). Container errors are retried; publishing never twice."""
+    base, uid, token = _ig_base(cfg)
+    last = None
+    for attempt in range(2):
+        r = requests.post(f"{base}/{uid}/media", data={"media_type": "REELS", "video_url": video_url,
+                                                       "caption": caption, "share_to_feed": "true",
+                                                       "access_token": token}, timeout=120).json()
+        if "id" not in r:
+            last = f"instagram reel container: {r.get('error', r)}"
+            time.sleep(30)
+            continue
+        cid, code = r["id"], None
+        for _ in range(60):  # video processing can take a few minutes
+            s = requests.get(f"{base}/{cid}", params={"fields": "status_code,status", "access_token": token},
+                             timeout=30).json()
+            code = s.get("status_code")
+            if code == "FINISHED" or code in ("ERROR", "EXPIRED"):
+                break
+            time.sleep(10)
+        if code != "FINISHED":
+            last = f"instagram reel processing: {code} {s.get('status', '')}"
+            continue
+        p = requests.post(f"{base}/{uid}/media_publish", data={"creation_id": cid, "access_token": token},
+                          timeout=120).json()
+        if "id" not in p:
+            raise RuntimeError(f"instagram reel publish: {p.get('error', p)}")
+        return p["id"]
+    raise RuntimeError(last)
+
+
 def dry_run(cfg):
     v = os.environ.get("DRY_RUN", "").lower()
     if v in ("1", "true", "yes"):
