@@ -16,7 +16,10 @@ def footer(cfg, source=None, link=None):
     if source:
         src = f'<a href="{h(link)}">{h(source)}</a>' if link else h(source)
         parts.append(f"🔗 Kaynak · Source · منبع: {src}")
-    parts.append(f'📲 <a href="{t.get("telegram_link")}">Telegram</a> · <a href="{t.get("instagram_link")}">Instagram</a>')
+    links = [f'<a href="{t.get("telegram_link")}">Telegram</a>', f'<a href="{t.get("instagram_link")}">Instagram</a>']
+    if t.get("youtube_link"):
+        links.append(f'<a href="{t.get("youtube_link")}">YouTube</a>')
+    parts.append("📲 " + " · ".join(links))
     return "\n".join(parts)
 
 
