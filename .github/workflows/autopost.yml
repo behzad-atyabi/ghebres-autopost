@@ -2,7 +2,9 @@ name: GHEBRES autopost
 
 on:
   schedule:
-    - cron: "0 * * * *"          # every hour; config.yaml decides what is due (Cyprus time, DST handled)
+    # GitHub often drops runs scheduled at minute 0 (busiest time), so try 3 times an hour at quiet minutes.
+    # Each slot is published only once (state "done"), so extra runs do nothing.
+    - cron: "7,27,47 * * * *"    # config.yaml decides what is due (Cyprus time, DST handled)
   workflow_dispatch:
     inputs:
       task:
@@ -25,7 +27,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -38,6 +40,7 @@ jobs:
         run: |
           pip install -r requirements.txt
           python -m playwright install --with-deps chromium
+          which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
 
       - name: Publish
         env:
@@ -52,6 +55,9 @@ jobs:
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: python -m autopost.main
 
       - name: Keep images of this run (for checking)
