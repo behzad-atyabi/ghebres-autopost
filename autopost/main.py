@@ -1,7 +1,7 @@
 """Hourly entry point. Decides what to publish this hour, builds images, posts to Instagram story + Telegram.
 
 Env:
-  TASK     auto (default) | weather | pharmacy | news | all
+  TASK     auto (default) | weather | pharmacy | news | all | youtube_test
   DRY_RUN  1 = build only, publish nothing (images land in out/)
   FORCE    1 = ignore 'already published this slot'
   FAKE_NOW e.g. 2026-11-03T08:05 (testing)
@@ -123,11 +123,29 @@ def ship(cfg, now, paths, caption, label, reel=False, shorts=None):
 STATE = {}
 
 
+def youtube_test(cfg):
+    """TASK=youtube_test: upload the newest news Reel already made (media branch) to YouTube as an
+    UNLISTED Short, to check the YouTube keys without waiting for new news. Publishes nothing else."""
+    vids = sorted(publish.MEDIA.glob("*/*/*/news_*_reel.mp4"), key=lambda p: p.name)
+    if not vids:
+        raise SystemExit("youtube_test: no news reel video found in the media branch")
+    if not youtube.configured():
+        raise SystemExit("youtube_test: YT_CLIENT_ID / YT_CLIENT_SECRET / YT_REFRESH_TOKEN missing")
+    titles = STATE.get("news_recent_titles") or ["Kuzey Kıbrıs haberleri"]
+    cfg = dict(cfg, youtube=dict(cfg.get("youtube", {}), privacy="unlisted"))
+    vid = youtube.upload(cfg, vids[-1], f"TEST · {titles[-1]}"[:90] + " #Shorts",
+                         "Test upload (unlisted) – GHEBRES autopost YouTube check.", ["KKTC", "test"])
+    log.info("youtube_test ok: %s -> https://youtube.com/shorts/%s", vids[-1].name, vid)
+
+
 def main():
     global STATE
     cfg = load_config()
     now = now_local(cfg)
     STATE = publish.media_open()
+    if os.environ.get("TASK", "").lower() == "youtube_test":
+        youtube_test(cfg)
+        return
     jobs = due(cfg, now, STATE, "any")
     log.info("now %s → jobs %s", now.isoformat(timespec="minutes"), jobs)
     failures = []
