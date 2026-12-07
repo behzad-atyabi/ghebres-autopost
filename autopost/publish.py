@@ -291,3 +291,61 @@ def dry_run(cfg):
     if v in ("0", "false", "no"):
         return False
     return bool(cfg.get("publish", {}).get("dry_run"))
+
+
+# ------------------------------------------------------------------ Facebook Page (Graph API, Page access token)
+# Secrets: FB_PAGE_TOKEN (a Page access token with pages_manage_posts) and optionally FB_PAGE_ID
+# (without it the token's own Page, "me", is used). Skipped quietly while FB_PAGE_TOKEN is missing.
+def fb_configured():
+    return bool(env("FB_PAGE_TOKEN"))
+
+
+def fb_text(caption_html, limit=60000):
+    """Telegram HTML caption -> plain text for Facebook: same text, every link written out as its address."""
+    import html as _html
+    import re
+
+    def link(m):
+        url, text = m.group(1), _html.unescape(m.group(2))
+        return f"{text}: {url}" if url and url not in text else text
+    t = re.sub(r'<a href="([^"]*)">(.*?)</a>', link, caption_html)
+    t = _html.unescape(re.sub(r"<[^>]+>", "", t))
+    # "Telegram: url · Instagram: url · YouTube: url" on one line is hard to read -> one link per line
+    t = t.replace(" · Instagram:", "\nInstagram:").replace(" · YouTube:", "\nYouTube:")
+    return t[:limit]
+
+
+def _fb_base(cfg):
+    ver = cfg.get("instagram", {}).get("graph_version", "v23.0")
+    return f"https://graph.facebook.com/{ver}", env("FB_PAGE_ID") or "me", env("FB_PAGE_TOKEN", required=True)
+
+
+def fb_photo(cfg, image_path, caption_html, published=True):
+    """Post one photo with the full text to the Page. Retried only when Facebook could not be reached at all,
+    so a post is never duplicated. Returns the post id."""
+    base, page, token = _fb_base(cfg)
+    data = {"message": fb_text(caption_html), "published": "true" if published else "false",
+            "access_token": token}
+    for attempt in range(3):
+        try:
+            with open(image_path, "rb") as f:
+                r = requests.post(f"{base}/{page}/photos", data=data, files={"source": f}, timeout=180).json()
+            break
+        except requests.exceptions.ConnectionError as ex:
+            if isinstance(ex, requests.exceptions.ReadTimeout) or attempt == 2:
+                raise
+            time.sleep(15 * (attempt + 1))
+    if "id" not in r:
+        err = r.get("error", r)
+        raise RuntimeError(f"facebook photo: {err.get('message', err) if isinstance(err, dict) else err}")
+    return r.get("post_id") or r["id"]
+
+
+def fb_check(cfg):
+    """facebook_test: show which Page the token posts to, nothing is posted here."""
+    base, page, token = _fb_base(cfg)
+    me = requests.get(f"{base}/{page}", params={"fields": "id,name,link", "access_token": token}, timeout=30).json()
+    if "id" not in me:
+        raise RuntimeError(f"facebook token check: {me.get('error', me)}")
+    log.info("facebook page: %s (%s) %s", me.get("name"), me["id"], me.get("link", ""))
+    return me

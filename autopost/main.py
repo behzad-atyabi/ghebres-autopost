@@ -1,7 +1,7 @@
 """Hourly entry point. Decides what to publish this hour, builds images, posts to Instagram story + Telegram.
 
 Env:
-  TASK     auto (default) | weather | pharmacy | news | all | youtube_test
+  TASK     auto (default) | weather | pharmacy | news | all | youtube_test | facebook_test
   DRY_RUN  1 = build only, publish nothing (images land in out/)
   FORCE    1 = ignore 'already published this slot'
   FAKE_NOW e.g. 2026-11-03T08:05 (testing)
@@ -61,9 +61,11 @@ def make_video(pub, paths):
     return publish.reel_video(paths[0], int(pub.get("reel_seconds", 12)), float(pub.get("reel_music_volume", 0.6)))
 
 
-def ship(cfg, now, paths, caption, label, reel=False, shorts=None):
-    """shorts = the news spec (with 'meta') when this story should also go to YouTube Shorts."""
+def ship(cfg, now, paths, caption, label, reel=False, shorts=None, facebook=False):
+    """shorts = the news spec (with 'meta') when this story should also go to YouTube Shorts.
+    facebook = also post the image with the same text as Telegram to the Facebook Page."""
     pub = cfg.get("publish", {})
+    facebook = facebook and pub.get("facebook", True)
     reel = reel and pub.get("instagram_reel", True)
     shorts = shorts if pub.get("youtube_shorts", True) else None
     if publish.dry_run(cfg):
@@ -74,6 +76,9 @@ def ship(cfg, now, paths, caption, label, reel=False, shorts=None):
         if shorts:
             log.info("[dry-run] youtube (%s) title: %s",
                      "ready" if youtube.configured() else "not set up yet", youtube.title_for(cfg, shorts))
+        if facebook:
+            log.info("[dry-run] facebook (%s)\n--- facebook text ---\n%s",
+                     "ready" if publish.fb_configured() else "not set up yet", publish.fb_text(caption))
         return
     errors = []
     if pub.get("telegram", True):
@@ -82,6 +87,12 @@ def ship(cfg, now, paths, caption, label, reel=False, shorts=None):
             log.info("telegram ok: %s", label)
         except Exception as ex:
             errors.append(f"Telegram ({label}): {ex}")
+    if facebook and publish.fb_configured():  # not set up yet -> skipped quietly
+        try:
+            pid = publish.fb_photo(cfg, paths[0], caption)
+            log.info("facebook ok: %s (%s)", label, pid)
+        except Exception as ex:
+            errors.append(f"Facebook ({label}): {ex}")
     if pub.get("instagram_story", True):
         try:
             urls = publish.media_add(paths, now)
@@ -138,6 +149,20 @@ def youtube_test(cfg):
     log.info("youtube_test ok: %s -> https://youtube.com/shorts/%s", vids[-1].name, vid)
 
 
+def facebook_test(cfg):
+    """TASK=facebook_test: check the Facebook Page token and upload the newest news image as a HIDDEN
+    (unpublished) photo, so nothing appears on the Page. Publishes nothing else."""
+    if not publish.fb_configured():
+        raise SystemExit("facebook_test: FB_PAGE_TOKEN missing")
+    publish.fb_check(cfg)
+    imgs = sorted(publish.MEDIA.glob("*/*/*/news_*.png"), key=lambda p: p.name)
+    if imgs:
+        pid = publish.fb_photo(cfg, imgs[-1], "TEST (hidden) – GHEBRES autopost Facebook check.", published=False)
+        log.info("facebook_test ok: hidden photo %s uploaded from %s", pid, imgs[-1].name)
+    else:
+        log.info("facebook_test ok: token works (no news image found to test the upload)")
+
+
 def main():
     global STATE
     cfg = load_config()
@@ -145,6 +170,9 @@ def main():
     STATE = publish.media_open()
     if os.environ.get("TASK", "").lower() == "youtube_test":
         youtube_test(cfg)
+        return
+    if os.environ.get("TASK", "").lower() == "facebook_test":
+        facebook_test(cfg)
         return
     jobs = due(cfg, now, STATE, "any")
     log.info("now %s → jobs %s", now.isoformat(timespec="minutes"), jobs)
@@ -169,7 +197,7 @@ def main():
                         yt = dict(spec, meta={"tags": ["KKTC", "KuzeyKıbrıs", "Kıbrıs", "NorthernCyprus", "قبرس_شمالی",
                                                        *(meta.get("hashtags_fa") or [])[:4]]})
                         ship(cfg, now, build(spec), captions.news(cfg, spec, meta), f"news {spec['name']}",
-                             reel=True, shorts=yt)
+                             reel=True, shorts=yt, facebook=True)
                     except Exception as ex:  # one failed story must not stop the others
                         log.error("news %s failed: %s", spec["name"], ex)
                         errs.append(str(ex))
