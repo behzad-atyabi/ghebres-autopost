@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       task:
-        description: "auto | weather | pharmacy | news | all"
+        description: "auto | weather | pharmacy | news | all | youtube_test | facebook_test"
         default: auto
       dry_run:
         description: "1 = build only, publish nothing"
@@ -58,6 +58,8 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
         run: python -m autopost.main
 
       - name: Keep images of this run (for checking)
