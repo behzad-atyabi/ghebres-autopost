@@ -271,6 +271,7 @@ body{{font-family:'Vazirmatn',sans-serif;color:{L['ink']};position:relative;
 .ncard.fa h2{{line-height:1.5}}
 .ncard p{{font-size:1em;line-height:1.55;color:{L['ink']};margin-top:.4em}}
 .ncard.fa p{{line-height:1.85}}
+.ncard.big{{padding:34px 38px}} .ncard.big h2{{font-size:1.6em;line-height:1.2}} .ncard.big.fa h2{{line-height:1.45}}
 .ncard.ltr{{direction:ltr}} .ncard.fa{{direction:rtl}}
 /* news3: full-bleed photo under a translucent header */
 .nhero{{position:absolute;top:0;left:0;right:0;height:640px;background-size:cover;background-position:center;z-index:0;
@@ -356,13 +357,20 @@ def datebox(spec):
     return f'<div class="datebox">{CAL}<div class="dl">{"".join(lines)}</div></div>'
 
 
-def cta(spec, en=False):
+CTA_EN = {
+    "news": ("Full news on our Telegram channel", "News · Announcements · North Cyprus"),
+    "weather": ("Daily weather on our Telegram channel", "Weather · News · North Cyprus"),
+    "pharmacy": ("Duty pharmacies on Telegram", "Pharmacies · News · North Cyprus"),
+}
+
+
+def cta(spec, en=False, kind="news"):
     src = spec.get("source")
     src_html = f'<span class="src">منبع: {e(src)}</span>' if src else "<span></span>"
     if en:
         src_html = f'<span class="src" style="direction:ltr">Source: {e(src)}</span>' if src else "<span></span>"
-        return (f'<div class="cta en">{TG}<div class="ct"><b>{e(spec.get("cta_title_en", "Full news on our Telegram channel"))}</b>'
-                f'<span>{e(spec.get("cta_sub_en", "News · Announcements · North Cyprus"))}</span></div>'
+        return (f'<div class="cta en">{TG}<div class="ct"><b>{e(spec.get("cta_title_en", CTA_EN[kind][0]))}</b>'
+                f'<span>{e(spec.get("cta_sub_en", CTA_EN[kind][1]))}</span></div>'
                 f'<div class="join">{svg(TG_PLANE, "-1 -1 26 26")}<span>Join</span></div></div>'
                 f'<div class="foot2"><span>@kibris_official</span>{src_html}<span>t.me/ghebres_official</span></div>')
     return (f'<div class="cta">{TG}<div class="ct"><b>{e(spec.get("cta_title", "اخبار کامل در کانال تلگرام ما"))}</b>'
@@ -446,7 +454,7 @@ def make(ctx):
                      f'<div class="rule"></div></div>'
                      f'{hero_div(hero_for(spec, "hero-harbor-1.jpg"), 270)}'
                      f'<div class="cards" style="margin-top:-40px;position:relative;gap:16px">{"".join(out)}</div>'
-                     f'{cta(spec)}')
+                     f'{cta(spec, en=True, kind="weather")}')
             docs.append(shell(ff, inner))
         return docs
 
@@ -457,17 +465,17 @@ def make(ctx):
         topic = TOPIC.get(spec.get("icon", "news"), TOPIC["news"])
         cards = []
         if tr:
-            cards.append(f'<div class="card ncard ltr"><div class="tx"><h2>{e(tr.get("title"))}</h2><p>{e(tr.get("body"))}</p></div></div>')
+            cards.append(f'<div class="card ncard big ltr"><div class="tx"><h2>{e(tr.get("title"))}</h2></div></div>')
         if en:
-            cards.append(f'<div class="card ncard ltr"><div class="tx"><h2>{e(en.get("title"))}</h2><p>{e(en.get("body"))}</p></div></div>')
+            cards.append(f'<div class="card ncard big ltr"><div class="tx"><h2>{e(en.get("title"))}</h2></div></div>')
         if fa_:
-            cards.append(f'<div class="card ncard fa"><div class="tx"><h2>{e(fa_num(fa_.get("title","")))}</h2><p>{e(fa_num(fa_.get("body","")))}</p></div></div>')
+            cards.append(f'<div class="card ncard big fa"><div class="tx"><h2>{e(fa_num(fa_.get("title","")))}</h2></div></div>')
         tab = spec.get("tab", "GÜNÜN HABERİ")
         inner = (f'<div class="nhero" style="background-image:url({hero_for(spec, "hero-harbor-2.jpg")})"></div>'
                  f'<div class="topbar glass">{brand_html(ctx["logo_uri"])}{datebox(spec)}</div>'
                  f'<div class="nspace" data-max="{int(spec.get("photo_space_max", 760))}" style="height:{int(spec.get("photo_space", 330))}px"></div>'
                  f'<div class="tab">{svg(TOPIC["news"])}<span>{e(tab)}</span></div>'
-                 f'<div class="cards" data-fit="22" style="font-size:33px;gap:22px">{"".join(cards)}</div>'
+                 f'<div class="cards" data-fit="26" style="font-size:40px;gap:24px">{"".join(cards)}</div>'
                  f'{cta(spec, en=True)}')
         return [shell(ff, inner)]
 
@@ -511,7 +519,7 @@ def make(ctx):
                      f'</div></div>'
                      f'<div class="regbar">{PIN}<span>{reg}</span></div>'
                      f'<div class="cards" style="gap:24px;padding-top:16px;overflow:visible">{"".join(rows)}</div>'
-                     f'{feats}{cta(spec)}')
+                     f'{feats}{cta(spec, en=True, kind="pharmacy")}')
             docs.append(shell(ff, inner))
         return docs
 
@@ -669,7 +677,7 @@ def make_night(ctx, base_css_fn):
                      f'<div class="dates">{f"<span>{e(tr)}</span>" if tr else ""}{f"<span>{e(en)}</span>" if en else ""}'
                      f'{f"<span class=fa>{e(fa)}</span>" if fa else ""}{pgl}</div>'
                      f'<div class="groups">{body}</div>'
-                     f'{cta(spec)}')
+                     f'{cta(spec, en=True, kind="pharmacy")}')
             html_doc = (f'<!doctype html><html lang="fa"><head><meta charset="utf-8"><style>{base_css_fn(ff)}{NIGHT_CSS}</style></head>'
                         f'<body class="night"><div class="nsky">{stars}<div class="moon"></div>'
                         f'<div class="ph" style="background-image:url({hero})"></div><div class="glowline"></div></div>'
@@ -830,7 +838,7 @@ def make_weather2(ctx, base_css_fn):
                  f'<div class="mapcard">{island()}{"".join(bubbles)}<div class="maplbl">KUZEY KIBRIS · NORTHERN CYPRUS</div></div>'
                  f'<div class="tiles">{"".join(tiles)}</div>'
                  f'{highlights(spec, items)}'
-                 f'<div style="flex:1"></div>{cta(spec)}')
+                 f'<div style="flex:1"></div>{cta(spec, en=True, kind="weather")}')
         theme = dominant(items)
         return [(f'<!doctype html><html lang="fa"><head><meta charset="utf-8"><style>{base_css_fn(ff)}{W2_CSS}</style></head>'
                  f'<body class="w2 {theme}"><div class="sunglow"></div><div class="rainfx"></div>'
@@ -1030,7 +1038,7 @@ def make_weather3(ctx, base_css_fn):
                  f'<div class="rows">{"".join(rows)}</div>'
                  f'<div class="chips">{"".join(chips)}</div>'
                  f'<div class="slogan"><b>Northern Cyprus</b><i>a beautiful day by the sea</i></div>'
-                 f'{cta(spec)}')
+                 f'{cta(spec, en=True, kind="weather")}')
         photo = img(spec.get("image") or str(PHOTOS / "hero-harbor-1.jpg"))
         dk = deco()
         return [(f'<!doctype html><html lang="fa"><head><meta charset="utf-8"><style>{base_css_fn(ff)}{_script_face()}{W3_CSS}</style></head>'
