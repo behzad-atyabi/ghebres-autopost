@@ -14,7 +14,7 @@ publish:
   instagram_story: true
   instagram_reel: true          # news only: each story is also published as a Reel (with the full caption)
   reel_seconds: 12              # length of each news Reel
-  reel_music_volume: 0.12       # background music volume (0.12 = 80% quieter than before); 0 = silent
+  reel_music_volume: 0.07       # background music volume (0.12 = 80% quieter than before); 0 = silent
   youtube_shorts: true          # news only: the same Reel video also goes to YouTube as a Short
                                 # (skipped quietly until the YT_* secrets are added)
   telegram: true
