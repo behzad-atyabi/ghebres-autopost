@@ -204,9 +204,9 @@ def _ig_story_once(cfg, image_url):
 
 
 # ------------------------------------------------------------------ Instagram Reels (story image -> short video)
-def reel_video(image_path, seconds=12, volume=0.6):
+def reel_video(image_path, seconds=12, volume=0.6, text="", recent=None):
     """Turn a 1080x1920 story image into an MP4 for Reels: slow zoom + the page's own background music
-    (autopost/music.py; silent track if that fails). H.264, 30 fps, AAC."""
+    (autopost/music.py, style picked from the story `text`; silent track if that fails). H.264, 30 fps, AAC."""
     src = Path(image_path)
     out = src.with_name(src.stem + "_reel.mp4")
     frames = int(seconds * 30)
@@ -216,7 +216,7 @@ def reel_video(image_path, seconds=12, volume=0.6):
     if volume > 0:
         try:
             from . import music as music_mod
-            music, mood = music_mod.make(src.stem, seconds, src.parent)
+            music, mood = music_mod.make(src.stem, seconds, src.parent, text, recent)
             log.info("reel music: %s", mood)
         except Exception as ex:  # music is optional: a silent Reel is still published
             log.warning("reel music failed (%s); silent reel", ex)
