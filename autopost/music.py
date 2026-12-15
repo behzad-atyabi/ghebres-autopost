@@ -710,8 +710,12 @@ AUDIO = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
 
 def _library_track(text, rng, recent):
     topic = topic_of(text)
-    files = [f for m in MOODS.get(topic, MOODS[None]) if (LIBRARY / m).is_dir()
-             for f in sorted((LIBRARY / m).iterdir()) if f.suffix.lower() in AUDIO]
+    def collect(moods):
+        return [f for m in moods if (LIBRARY / m).is_dir()
+                for f in sorted((LIBRARY / m).iterdir()) if f.suffix.lower() in AUDIO]
+    files = collect(MOODS.get(topic, MOODS[None]))
+    if not files:  # no folder for this mood: use every track in the library (e.g. only music/calm exists)
+        files = collect(sorted(p.name for p in LIBRARY.iterdir() if p.is_dir()) if LIBRARY.is_dir() else [])
     if not files:
         return None
     avoid = set((recent or [])[-max(1, min(15, len(files) // 2)):])
