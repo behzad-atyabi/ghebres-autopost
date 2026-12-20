@@ -48,6 +48,39 @@ def title_for(cfg, spec):
     return t + tag
 
 
+LIMIT = 4900  # YouTube allows 5000 characters
+
+
+def description_for(spec, caption_html):
+    """YouTube description: the FULL news text (Persian, English, Turkish), then hashtags, source and links.
+    Falls back to the short trilingual caption when no full text could be made."""
+    from .captions import instagram
+    plain = instagram(caption_html, limit=10 ** 6)
+    meta = spec.get("meta") or {}
+    full = meta.get("full") or {}
+    if not any((full.get(k) or "").strip() for k in ("fa", "en", "tr")):
+        return _clean(plain[:LIMIT])
+    parts = plain.split("\n\n")
+    tail = "\n\n".join(parts[-2:])          # hashtags + source/links lines of the caption
+    if meta.get("link") and "news.google." not in meta["link"]:
+        tail += "\n🔗 " + meta["link"]
+    flags = {"fa": "🇮🇷", "en": "🇬🇧", "tr": "🇹🇷"}
+    texts = {k: _clean(full.get(k) or (spec.get(k) or {}).get("body", "")) for k in ("fa", "en", "tr")}
+    room = LIMIT - len(tail) - 40
+
+    def build():
+        return "\n\n".join(f"{flags[k]} {_clean((spec.get(k) or {}).get('title', ''))}\n\n{texts[k]}"
+                             for k in ("fa", "en", "tr") if texts[k])
+    for k in ("tr", "en", "fa"):              # too long: shorten Turkish first, then English, then Persian
+        over = len(build()) - room
+        if over <= 0:
+            break
+        keep = max(0, len(texts[k]) - over - 1)
+        texts[k] = (texts[k][:keep].rsplit(" ", 1)[0] + "…") if keep > 50 else ""
+    sep = "\n\n" + "—" * 10 + "\n\n"
+    return _clean((build().replace("\n\n🇬🇧", sep + "🇬🇧").replace("\n\n🇹🇷", sep + "🇹🇷") + sep + tail)[:LIMIT])
+
+
 def daily_left(cfg, state, now):
     used = state.get("yt_uploads", {}).get(f"{now:%Y-%m-%d}", 0)
     return int(cfg.get("youtube", {}).get("max_per_day", 90)) - used

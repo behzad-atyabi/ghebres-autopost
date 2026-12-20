@@ -86,6 +86,7 @@ def ship(cfg, now, paths, caption, label, reel=False, shorts=None, facebook=Fals
             video = make_video(pub, paths, caption)
             log.info("[dry-run] reel video %s\n--- reel caption ---\n%s", video, captions.instagram(caption))
         if shorts:
+            log.info("[dry-run] youtube description:\n%s", youtube.description_for(shorts, caption))
             log.info("[dry-run] youtube (%s) title: %s",
                      "ready" if youtube.configured() else "not set up yet", youtube.title_for(cfg, shorts))
         if facebook:
@@ -139,7 +140,7 @@ def ship(cfg, now, paths, caption, label, reel=False, shorts=None, facebook=Fals
                 raise RuntimeError("daily YouTube limit (youtube.max_per_day) reached, Short skipped")
             video = video or make_video(pub, paths, caption)
             youtube.upload(cfg, video, youtube.title_for(cfg, shorts),
-                           captions.instagram(caption, limit=4900), shorts["meta"]["tags"])
+                           youtube.description_for(shorts, caption), shorts["meta"]["tags"])
             youtube.count(STATE, now)
             _mark(key, "yt", now)
         except Exception as ex:
@@ -212,7 +213,8 @@ def main():
                 for spec, meta in items:
                     try:
                         yt = dict(spec, meta={"tags": ["KKTC", "KuzeyKıbrıs", "Kıbrıs", "NorthernCyprus", "قبرس_شمالی",
-                                                       *(meta.get("hashtags_fa") or [])[:4]]})
+                                                       *(meta.get("hashtags_fa") or [])[:4]],
+                                             "full": meta.get("full"), "link": meta.get("link")})
                         ship(cfg, now, build(spec), captions.news(cfg, spec, meta), f"news {spec['name']}",
                              reel=True, shorts=yt, facebook=True)
                     except Exception as ex:  # one failed story must not stop the others

@@ -147,12 +147,12 @@ def _json(text):
     a, b = text.find("{"), text.rfind("}")
     raw = text[a:b + 1]
     try:
-        return json.loads(raw)
+        return json.loads(raw, strict=False)  # strict=False: raw line breaks inside long texts are OK
     except ValueError:
         # small models sometimes add trailing commas or curly quotes -> repair and try once more
         fixed = raw.replace("\u201c", '"').replace("\u201d", '"')
         fixed = re.sub(r",\s*([}\]])", r"\1", fixed)
-        return json.loads(fixed)
+        return json.loads(fixed, strict=False)
 
 
 def _ask_json(cfg, system, user, max_tokens=1500, tries=2):
@@ -278,6 +278,45 @@ Rules:
 - If the source text is too thin to write a correct summary, return {"skip": true}.
 Reply with JSON only:
 {"tr":{"title":"","body":""},"en":{"title":"","body":""},"fa":{"title":"","body":""},"icon":"news","hashtags_fa":["",""]}"""
+
+
+FULL_SYS = """You write the full news text for the YouTube description of GHEBRES OFFICIAL (Northern Cyprus news).
+Rules:
+- Retell the WHOLE story from the source text: every fact, number, name of institution, date and quote that is there.
+- Use ONLY facts in the provided source text. Never add anything that is not there. No opinion, no emojis.
+- Do not name private individuals involved in crimes or accidents; officials and institutions are fine.
+- Plain paragraphs (separate them with a blank line), max 1400 characters per language.
+- Three languages: Persian (fa), English (en), Turkish (tr).
+- Persian: natural Iranian Persian, correct half-spaces (ZWNJ), Persian place names
+  (نیکوزیا, گیرنه, فاماگوستا, ایسکله, گوزل‌یورت, لفکه, کارپاز).
+Reply with JSON only: {"fa":"","en":"","tr":""}"""
+
+
+def _full_ai(cfg, src_text):
+    """Full story text in fa/en/tr for the YouTube description; None if the AI cannot give it."""
+    try:
+        out = _ask_json(cfg, FULL_SYS, src_text, 4000)
+        full = {k: str(out.get(k) or "").strip() for k in ("fa", "en", "tr")}
+        return full if any(full.values()) else None
+    except Exception as ex:  # the Short then gets the short text, as before
+        log.warning("news: full text for YouTube failed (%s)", ex)
+        return None
+
+
+def _full_free(c, body):
+    """Free mode: the article's own text (Turkish) and its machine translations, for the YouTube description."""
+    text = article_text(c.get("link"))
+    paras = [p for p in text.split("\n") if len(p) > 50 and p[:40] != c["title"][:40]]
+    tr = "\n\n".join(paras)[:1400].rsplit(" ", 1)[0] if paras else ""
+    if len(tr) <= len(body) + 40:
+        return None  # nothing more than the short text
+    full = {"tr": tr}
+    for lang in ("fa", "en"):
+        try:
+            full[lang] = _translate(tr, lang)
+        except Exception as ex:
+            log.warning("news (free): full text translation %s failed (%s)", lang, ex)
+    return full
 
 
 # ------------------------------------------------------------------ free mode (no API key, no cost)
@@ -435,7 +474,7 @@ def _free_one(cfg, now, state, c, body, n):
     photo = story_image(c, spec["name"])
     if photo:
         spec["image"] = photo
-    meta = {"link": c["link"], "source": c["source"], "hashtags_fa": ["اخبار_قبرس"]}
+    meta = {"link": c["link"], "source": c["source"], "hashtags_fa": ["اخبار_قبرس"], "full": _full_free(c, body)}
     state.setdefault("news_recent_titles", []).append(title)
     return spec, meta
 
@@ -517,6 +556,7 @@ def _write_ai(cfg, now, state, c, n):
     photo = story_image(c, spec["name"])
     if photo:
         spec["image"] = photo
-    meta = {"link": c["link"], "source": c["source"], "hashtags_fa": out.get("hashtags_fa", [])}
+    meta = {"link": c["link"], "source": c["source"], "hashtags_fa": out.get("hashtags_fa", []),
+            "full": _full_ai(cfg, src_text)}
     state.setdefault("news_recent_titles", []).append(out["tr"]["title"])
     return spec, meta
